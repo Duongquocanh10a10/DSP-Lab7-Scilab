@@ -1,0 +1,401 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[vietnamese]{babel}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{geometry}
+\usepackage{fancyhdr}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{hyperref}
+
+\geometry{a4paper, left=2.5cm, right=2.5cm, top=2.5cm, bottom=2.5cm}
+
+% Header & Footer matching HCMUT_DSP_Report template
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{Xử Lý tín hiệu số}
+\chead{HK261}
+\rhead{CO2036}
+\rfoot{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+
+% Scilab code style
+\lstdefinestyle{scilab}{
+    basicstyle=\ttfamily\footnotesize,
+    keywordstyle=\color{blue}\bfseries,
+    commentstyle=\color{teal},
+    stringstyle=\color{purple},
+    frame=single,
+    breaklines=true,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    backgroundcolor=\color{gray!5},
+    showstringspaces=false
+}
+
+\begin{document}
+
+% Title Block matching template
+\begin{center}
+    {\LARGE BÀI THỰC HÀNH XỬ LÝ TÍN HIỆU SỐ}\\[0.4cm]
+    {\large \textbf{Lab 7: Biến đổi Fourier Rời rạc (DFT) và Thuật toán FFT}}\\[0.5cm]
+    {\large Dương Quốc Anh - 2410053}\\[0.35cm]
+    {\large 12/12/2026}
+\end{center}
+
+\vspace{0.5cm}
+
+\section*{Tổng Quan}
+Báo cáo này trình bày đầy đủ lời giải giải tích, mã nguồn mô phỏng bằng phần mềm \textbf{Scilab 2026.1.0} và kiểm chứng số học cho toàn bộ 8 bài tập của \textbf{Bài thực hành số 7 (Lab 7)} môn Xử lý tín hiệu số (CO2036). Nội dung bao gồm 5 bài tập tính tay và giải tích về Biến đổi Fourier rời rạc (DFT), tính đối xứng liên hợp của tín hiệu thực, tính chất dịch tần số vòng, tích chập vòng và phổ của tín hiệu hình sin rời rạc; cùng 3 bài tập lập trình Scilab bổ sung về kiểm chứng tính chất tích chập vòng, hiện thực tích chập tuyến tính bằng FFT kết hợp đệm không (zero-padding) cho hai dãy độ dài bất kỳ, và phân tích tính đúng đắn cũng như độ phức tạp tính toán của 4 phương pháp tính tích chập tuyến tính. Tất cả kết quả lý thuyết đều được kiểm chứng bằng Scilab với sai số cấp độ sai số máy ($\le 1.8 \times 10^{-14}$).
+
+\section{Giới Thiệu}
+Biến đổi Fourier rời rạc (Discrete Fourier Transform -- DFT) là công cụ trung tâm trong xử lý tín hiệu số hiện đại, cho phép biểu diễn một tín hiệu rời rạc có chiều dài hữu hạn $N$ dưới dạng $N$ mẫu rời rạc trong miền tần số. Khác với DTFT vốn có biến tần số liên tục $\omega \in [0, 2\pi)$ không thể tính trực tiếp trên máy tính số, DFT chỉ yêu cầu tính toán tại $N$ điểm tần số cách đều $\omega_k = 2\pi k/N$, do đó hoàn toàn phù hợp cho tính toán số.
+
+Kết hợp với họ thuật toán Biến đổi Fourier nhanh (Fast Fourier Transform -- FFT, tiêu biểu là thuật toán cơ số 2 Cooley--Tukey), độ phức tạp tính DFT giảm từ $\mathcal{O}(N^2)$ xuống còn $\mathcal{O}(N \log_2 N)$. Nhờ đó, ngoài phân tích phổ, FFT còn cho phép thực hiện phép lọc nhanh (fast convolution) bằng cách đưa tích chập tuyến tính về tích chập vòng thông qua kỹ thuật đệm không (zero-padding) với chiều dài $N \ge L + M - 1$, tối ưu nhất khi $N$ là lũy thừa của 2.
+
+\section{Mục Tiêu}
+Sau khi hoàn thành Bài thực hành số 7, sinh viên đạt được các mục tiêu sau:
+\begin{itemize}
+    \item Nắm vững định nghĩa DFT thuận/ngược, ký hiệu hệ số xoay $W_N = e^{-j2\pi/N}$ và tính thành thạo DFT bằng tay cho các chuỗi ngắn.
+    \item Vận dụng các tính chất quan trọng của DFT như tính đối xứng liên hợp của tín hiệu thực, tính chất dịch tần số vòng và định lý tích chập vòng.
+    \item Phác thảo tín hiệu rời rạc trong miền thời gian và suy diễn giải tích công thức phổ DFT của tín hiệu hình sin rời rạc.
+    \item Sử dụng thành thạo hàm \texttt{fft}, \texttt{ifft}, \texttt{conv}/\texttt{convol} trong Scilab để hiện thực tích chập vòng, tích chập tuyến tính dùng zero-padding, đồng thời đánh giá chính xác hiện tượng chồng lấp thời gian (time-domain aliasing) và độ phức tạp tính toán khi chọn chiều dài FFT (số nguyên tố so với lũy thừa của 2).
+\end{itemize}
+
+\section{Phương Pháp}
+\subsection*{3.1 Công cụ phần mềm}
+Toàn bộ các bài toán mô phỏng, kiểm chứng số học, đo thời gian thực thi và vẽ đồ thị được thực hiện trên \textbf{Scilab 2026.1.0} (\texttt{WScilex-cli.exe}, kèm gói IPCV 4.5.0.2 hỗ trợ đồng thời \texttt{conv} và \texttt{convol}). Các hình vẽ được xuất trực tiếp từ Scilab sang định dạng PNG bằng lệnh \texttt{xs2png}. Lưu ý cú pháp: trong Scilab ký tự chú thích là \texttt{//} (khác với \texttt{\%} trong MATLAB ở đoạn mã minh họa của Bài 8).
+
+\subsection*{3.2 Cơ sở lý thuyết}
+Theo tài liệu Proakis \& Manolakis (Chương 7 và Chương 8):
+\begin{enumerate}
+    \item \textbf{Cặp biến đổi DFT $N$-điểm:} Với $W_N = e^{-j\frac{2\pi}{N}}$:
+    \[
+        X(k) = \sum_{n=0}^{N-1} x(n)\, W_N^{kn}, \qquad
+        x(n) = \frac{1}{N}\sum_{k=0}^{N-1} X(k)\, W_N^{-kn}, \qquad 0 \le k, n \le N-1.
+    \]
+    \item \textbf{Tính đối xứng liên hợp của tín hiệu thực:} Nếu $x(n) \in \mathbb{R}$ thì:
+    \[
+        X(N - k) = X^*(k), \qquad k = 1, 2, \dots, N-1, \qquad X(0) \in \mathbb{R}.
+    \]
+    \item \textbf{Tính chất dịch tần số vòng:}
+    \[
+        x(n)\, W_N^{-l n} = x(n)\, e^{j\frac{2\pi}{N} l n} \;\xleftrightarrow{\;\mathrm{DFT}_N\;}\; X\big((k - l)_N\big).
+    \]
+    \item \textbf{Tích chập vòng $N$-điểm và định lý tích chập vòng:}
+    \[
+        y(n) = (g \circledast_N h)(n) = \sum_{m=0}^{N-1} g(m)\, h\big((n - m)_N\big)
+        \;\xleftrightarrow{\;\mathrm{DFT}_N\;}\; Y(k) = G(k)H(k).
+    \]
+    \item \textbf{Tích chập tuyến tính bằng DFT/FFT:} Với hai dãy độ dài $L$ và $M$, tích chập tuyến tính có độ dài $N_{\mathrm{lin}} = L + M - 1$. Để tích chập vòng $N$-điểm trùng khớp hoàn toàn với tích chập tuyến tính (không bị chồng lấp thời gian), bắt buộc chọn $N \ge L + M - 1$. Nếu chọn $N = 2^{\lceil \log_2(L+M-1) \rceil}$, thuật toán FFT cơ số 2 đạt độ phức tạp $\frac{N}{2}\log_2 N$ phép nhân phức và $N\log_2 N$ phép cộng phức cho mỗi biến đổi.
+\end{enumerate}
+
+\section{Nội Dung Thực Hành}
+
+% -------------------------------------------------------------------------
+\subsection{Bài 1: Tính DFT bằng tay}
+Áp dụng công thức $X(k) = \sum_{n=0}^{N-1} x(n)\, W_N^{kn}$ với $W_N = e^{-j2\pi/N}$.
+
+\subsubsection*{(a) Tín hiệu 2 điểm: $x = [20,\; 5]$}
+Với $N = 2$, ta có $W_2 = e^{-j\pi} = -1$:
+\begin{align*}
+    X(0) &= x(0) W_2^0 + x(1) W_2^0 = 20 + 5 = 25, \\
+    X(1) &= x(0) W_2^0 + x(1) W_2^1 = 20 + 5(-1) = 15.
+\end{align*}
+Vậy $X(k) = [25,\; 15]$. Kiểm chứng bằng \texttt{fft([20, 5])} trên Scilab cho kết quả $[25,\; 15]$ với sai số $0.000 \times 10^0$.
+
+\subsubsection*{(b) Tín hiệu 4 điểm: $x = [3,\; 2,\; 5,\; 1]$}
+Với $N = 4$, ta có $W_4 = e^{-j\pi/2} = -j$, suy ra $W_4^0 = 1,\; W_4^1 = -j,\; W_4^2 = -1,\; W_4^3 = j$:
+\begin{align*}
+    X(0) &= 3(1) + 2(1) + 5(1) + 1(1) = 11, \\
+    X(1) &= 3(1) + 2(-j) + 5(-1) + 1(j) = (3 - 5) + (-2 + 1)j = -2 - j, \\
+    X(2) &= 3(1) + 2(-1) + 5(1) + 1(-1) = 3 - 2 + 5 - 1 = 5, \\
+    X(3) &= 3(1) + 2(j) + 5(-1) + 1(-j) = (3 - 5) + (2 - 1)j = -2 + j.
+\end{align*}
+Vậy $X(k) = [11,\; -2 - j,\; 5,\; -2 + j]$. Nhận xét $X(3) = X^*(1)$, phù hợp hoàn toàn với tính đối xứng liên hợp của tín hiệu thực. Kiểm chứng bằng Scilab cho sai số cực đại $0.000 \times 10^0$.
+
+% -------------------------------------------------------------------------
+\subsection{Bài 2: Xác định các mẫu lẻ còn thiếu của DFT 9 điểm}
+Cho $x(n)$ là tín hiệu \textbf{thực} độ dài $N = 9$ với các mẫu DFT chỉ số chẵn:
+\[
+    X(0) = 3.1, \quad X(2) = 2.5 + 4.6j, \quad X(4) = -1.7 + 5.2j, \quad X(6) = 9.3 + 6.3j, \quad X(8) = 5.5 - 8.0j.
+\]
+Vì $x(n)$ thực nên DFT thỏa tính đối xứng liên hợp $X(k) = X^*(N - k) = X^*(9 - k)$ với $1 \le k \le 8$:
+\begin{align*}
+    X(1) &= X^*(9 - 1) = X^*(8) = (5.5 - 8.0j)^* = 5.5 + 8.0j, \\
+    X(3) &= X^*(9 - 3) = X^*(6) = (9.3 + 6.3j)^* = 9.3 - 6.3j, \\
+    X(5) &= X^*(9 - 5) = X^*(4) = (-1.7 + 5.2j)^* = -1.7 - 5.2j, \\
+    X(7) &= X^*(9 - 7) = X^*(2) = (2.5 + 4.6j)^* = 2.5 - 4.6j.
+\end{align*}
+Kiểm chứng ngược trên Scilab bằng \texttt{x = ifft(X)} cho chuỗi miền thời gian:
+\[
+    x(n) \approx [3.8111,\; -0.6334,\; -3.8581,\; 0.0560,\; 0.9220,\; -3.8769,\; 3.3662,\; 1.2820,\; 2.0311],
+\]
+với $\max_n |\mathrm{Im}\{x(n)\}| = 0.000 \times 10^0$, khẳng định tuyệt đối $x(n)$ là tín hiệu thực.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{figures/ex1_ex2_dft.png}
+    \caption{Kiểm chứng Scilab cho Bài 1(b) (biên độ và pha của $X(k)$) và Bài 2 (biên độ phổ 9 điểm đầy đủ cùng tín hiệu thực tái tạo $x(n) = \mathrm{IDFT}\{X(k)\}$).}
+\end{figure}
+
+% -------------------------------------------------------------------------
+\subsection{Bài 3: Tính chất dịch tần số vòng ($N = 5$)}
+Cho tín hiệu 5 điểm $x(n)$ có DFT $X(k) = [5,\; 6,\; 1,\; 2,\; 9]$ ($0 \le k \le 4$) và $g(n) = W_5^{-2n} x(n)$ ($0 \le n \le 4$). Áp dụng trực tiếp định nghĩa DFT 5 điểm:
+\[
+    G(k) = \sum_{n=0}^{4} g(n) W_5^{kn}
+         = \sum_{n=0}^{4} x(n) W_5^{-2n} W_5^{kn}
+         = \sum_{n=0}^{4} x(n) W_5^{(k - 2)n}
+         = X\big((k - 2)_5\big).
+\]
+Tức là nhân $x(n)$ với $W_5^{-2n} = e^{j\frac{2\pi}{5}(2)n}$ tương ứng với \textbf{dịch vòng sang phải 2 mẫu} trong miền tần số:
+\begin{align*}
+    G(0) &= X((-2)_5) = X(3) = 2, &
+    G(1) &= X((-1)_5) = X(4) = 9, &
+    G(2) &= X((0)_5)  = X(0) = 5, \\
+    G(3) &= X((1)_5)  = X(1) = 6, &
+    G(4) &= X((2)_5)  = X(2) = 1.
+\end{align*}
+Vậy $G(k) = [2,\; 9,\; 5,\; 6,\; 1]$. Kiểm chứng trên Scilab bằng cách lấy $x = \mathrm{ifft}(X)$, nhân $W_5^{-2n}$ rồi tính $\mathrm{fft}(g)$ cho sai số cực đại $1.937 \times 10^{-15}$.
+
+% -------------------------------------------------------------------------
+\subsection{Bài 4: Tích chập vòng 4 điểm bằng tay}
+Cho hai dãy 4 điểm $g = [1,\; 2,\; 1,\; -1]$ và $h = [0,\; \tfrac{1}{3},\; -\tfrac{1}{3},\; \tfrac{1}{3}]$.
+
+\paragraph{Cách 1 (Miền thời gian -- Ma trận tuần hoàn):}
+\[
+    \begin{bmatrix} y(0) \\ y(1) \\ y(2) \\ y(3) \end{bmatrix}
+    = \begin{bmatrix}
+        1  & -1 & 1  & 2 \\
+        2  & 1  & -1 & 1 \\
+        1  & 2  & 1  & -1 \\
+        -1 & 1  & 2  & 1
+      \end{bmatrix}
+      \begin{bmatrix} 0 \\ 1/3 \\ -1/3 \\ 1/3 \end{bmatrix}
+    = \begin{bmatrix}
+        0 - \tfrac{1}{3} - \tfrac{1}{3} + \tfrac{2}{3} \\
+        0 + \tfrac{1}{3} + \tfrac{1}{3} + \tfrac{1}{3} \\
+        0 + \tfrac{2}{3} - \tfrac{1}{3} - \tfrac{1}{3} \\
+        0 + \tfrac{1}{3} - \tfrac{2}{3} + \tfrac{1}{3}
+      \end{bmatrix}
+    = \begin{bmatrix} 0 \\ 1 \\ 0 \\ 0 \end{bmatrix}.
+\]
+
+\paragraph{Cách 2 (Kiểm chứng chéo qua miền DFT):}
+\begin{align*}
+    G(k) &= [3,\; -3j,\; 1,\; 3j], \qquad
+    H(k) = \left[\tfrac{1}{3},\; \tfrac{1}{3},\; -1,\; \tfrac{1}{3}\right], \\
+    Y(k) &= G(k)H(k) = [1,\; -j,\; -1,\; j] = W_4^k \implies y(n) = \mathrm{IDFT}\{W_4^k\} = \delta(n - 1) = [0,\; 1,\; 0,\; 0].
+\end{align*}
+Kết quả: $y(n) = (g \circledast_4 h)(n) = [0,\; 1,\; 0,\; 0]$. Kiểm chứng cả hai phương pháp trực tiếp và FFT trên Scilab đều cho sai số $0.000 \times 10^0$.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{figures/ex3_ex4_props.png}
+    \caption{Kiểm chứng Scilab cho Bài 3 (dịch vòng phổ $G(k) = X((k-2))_5$) và Bài 4 (hai dãy đầu vào $g(n), h(n)$ cùng tích chập vòng $y(n) = [0, 1, 0, 0]$).}
+\end{figure}
+
+% -------------------------------------------------------------------------
+\subsection{Bài 5: Tín hiệu hình sin 20 điểm và phổ DFT}
+Cho tín hiệu 20 điểm $x(n) = \sin\!\left(\frac{2\pi \cdot 2n}{N}\right) = \sin\!\left(\frac{\pi n}{5}\right)$ với $0 \le n \le 19$, $N = 20$.
+
+\subsubsection*{(a) Phác thảo tín hiệu $x(n)$ trên đoạn $0 \le n \le 19$}
+Tín hiệu có chu kỳ cơ sở $N_0 = \frac{2\pi}{\pi/5} = 10$ mẫu, do đó trên cửa sổ $N = 20$ mẫu chứa \textbf{chính xác 2 chu kỳ nguyên vẹn} của sóng sin biên độ $1$. Các giá trị mẫu trong một chu kỳ ($n = 0 \dots 9$, lặp lại cho $n = 10 \dots 19$):
+\[
+    x(0)=x(5)=0,\quad
+    x(1)=x(4)=\sin\!\tfrac{\pi}{5}\approx 0.5878,\quad
+    x(2)=x(3)=\sin\!\tfrac{2\pi}{5}\approx 0.9511,
+\]
+và $x(6)=x(9)\approx -0.5878,\; x(7)=x(8)\approx -0.9511$.
+
+\subsubsection*{(b) Suy diễn giải tích các hệ số DFT $X(k)$ ($0 \le k \le 19$)}
+Áp dụng công thức Euler và tính tuần hoàn $e^{-j\frac{2\pi \cdot 2n}{20}} = e^{j\frac{2\pi (20 - 2)n}{20}} = e^{j\frac{2\pi \cdot 18n}{20}}$:
+\[
+    x(n) = \frac{1}{2j}\left(e^{j\frac{2\pi \cdot 2n}{20}} - e^{-j\frac{2\pi \cdot 2n}{20}}\right)
+         = \frac{1}{2j}\left(e^{j\frac{2\pi \cdot 2n}{20}} - e^{j\frac{2\pi \cdot 18n}{20}}\right).
+\]
+Thay vào định nghĩa DFT 20 điểm:
+\[
+    X(k) = \sum_{n=0}^{19} x(n) e^{-j\frac{2\pi kn}{20}}
+         = \frac{1}{2j}\sum_{n=0}^{19} e^{-j\frac{2\pi (k - 2)n}{20}}
+         - \frac{1}{2j}\sum_{n=0}^{19} e^{-j\frac{2\pi (k - 18)n}{20}}.
+\]
+Sử dụng tính trực giao của hàm mũ phức: $\sum_{n=0}^{N-1} e^{-j\frac{2\pi(k - m)n}{N}} = N\,\delta\big((k - m)_N\big)$, suy ra với $N = 20$ và $0 \le k \le 19$:
+\[
+    X(k) = \frac{20}{2j}\,\delta(k - 2) - \frac{20}{2j}\,\delta(k - 18)
+         = -10j\,\delta(k - 2) + 10j\,\delta(k - 18).
+\]
+Cụ thể:
+\[
+    X(k) = \begin{cases}
+        -10j = 10e^{-j\pi/2}, & k = 2, \\
+        +10j = 10e^{+j\pi/2}, & k = 18, \\
+        0, & k \in \{0, 1, \dots, 19\} \setminus \{2, 18\}.
+    \end{cases}
+\]
+Do cửa sổ quan sát chứa chính xác số nguyên chu kỳ (2 chu kỳ), phổ DFT chỉ tập trung tại đúng 2 vạch $k = 2$ và $k = 18$, hoàn toàn không xảy ra hiện tượng rò rỉ phổ (spectral leakage). Kiểm chứng bằng Scilab cho $\max_{0 \le k \le 19} |X_{\mathrm{fft}}(k) - X_{\mathrm{ana}}(k)| = 2.806 \times 10^{-15}$.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{figures/ex5_signal_and_dft.png}
+    \caption{Bài 5: Tín hiệu hình sin 20 điểm $x(n) = \sin(4\pi n/20)$, phổ biên độ $|X(k)|$ và phổ pha $\angle X(k)$ tính bằng Scilab.}
+\end{figure}
+
+% -------------------------------------------------------------------------
+\subsection{Bài 6 (Scilab): Kiểm chứng tính chất tích chập vòng của DFT}
+Ta hiện thực hai hàm Scilab cho hai chuỗi bằng độ dài $N$: \texttt{cconv\_fft(x, h)} dùng \texttt{fft}/\texttt{ifft} và \texttt{cconv\_direct(x, h)} tính trực tiếp trong miền thời gian bằng phép chỉ số modulo \texttt{modulo(n - m + N, N) + 1}.
+
+\begin{lstlisting}[style=scilab, caption={Hai hàm tính tích chập vòng trong \texttt{scilab/ex6\_circular\_conv.sce}}]
+function y = cconv_fft(x, h)
+    x = matrix(x, 1, -1); h = matrix(h, 1, -1);
+    if length(x) <> length(h) then
+        error("cconv_fft: Input sequences must have equal length.");
+    end
+    y = ifft(fft(x) .* fft(h));
+    if isreal(x) & isreal(h) then y = real(y); end
+endfunction
+
+function y = cconv_direct(x, h)
+    x = matrix(x, 1, -1); h = matrix(h, 1, -1);
+    N = length(x);
+    if length(h) <> N then
+        error("cconv_direct: Input sequences must have equal length.");
+    end
+    y = zeros(1, N);
+    for n = 0:N-1
+        acc = 0;
+        for m = 0:N-1
+            idx = modulo(n - m + N, N) + 1;
+            acc = acc + x(m + 1) * h(idx);
+        end
+        y(n + 1) = acc;
+    end
+endfunction
+\end{lstlisting}
+
+\begin{table}[H]
+\centering
+\caption{Kết quả kiểm chứng hai hàm tích chập vòng trên 3 bộ thử nghiệm}
+\begin{tabular}{@{}llc@{}}
+\toprule
+Bộ thử nghiệm & Đặc điểm dãy đầu vào & $\max |y_{\mathrm{FFT}} - y_{\mathrm{direct}}|$ \\
+\midrule
+Test 1 (Bài 4) & $g=[1,2,1,-1],\; h=[0,\tfrac{1}{3},-\tfrac{1}{3},\tfrac{1}{3}]$ ($N=4$) & $0.000 \times 10^0$ \\
+Test 2 (Ngẫu nhiên thực) & Hai dãy thực ngẫu nhiên ($N=16$) & $1.110 \times 10^{-16}$ \\
+Test 3 (Ngẫu nhiên phức) & Hai dãy phức ngẫu nhiên ($N=8$) & $3.342 \times 10^{-16}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{figures/ex6_circular_conv.png}
+    \caption{Bài 6: So sánh kết quả tích chập vòng ($N=16$) giữa phương pháp trực tiếp và phương pháp FFT cùng sai số tuyệt đối cấp độ $10^{-16}$.}
+\end{figure}
+
+% -------------------------------------------------------------------------
+\subsection{Bài 7 (Scilab): Tích chập tuyến tính bằng FFT và đệm không}
+Để tính tích chập tuyến tính của hai dãy $x$ (độ dài $L$) và $h$ (độ dài $M$, không nhất thiết $L = M$), ta tính chiều dài tích chập tuyến tính $N_{\mathrm{lin}} = L + M - 1$, chọn chiều dài FFT là lũy thừa của 2 gần nhất $N_{\mathrm{FFT}} = 2^{\lceil \log_2(N_{\mathrm{lin}}) \rceil} \ge N_{\mathrm{lin}}$, đệm không hai dãy lên chiều dài $N_{\mathrm{FFT}}$, nhân phổ, biến đổi ngược và lấy $N_{\mathrm{lin}}$ mẫu đầu tiên.
+
+\begin{lstlisting}[style=scilab, caption={Hàm tích chập tuyến tính dùng FFT trong \texttt{scilab/ex7\_linear\_conv.sce}}]
+function y = lconv_fft(x, h)
+    x = matrix(x, 1, -1); h = matrix(h, 1, -1);
+    L = length(x); M = length(h);
+    N_lin = L + M - 1;
+    N_fft = 2 ^ ceil(log2(N_lin));
+    x_pad = [x, zeros(1, N_fft - L)];
+    h_pad = [h, zeros(1, N_fft - M)];
+    y_full = ifft(fft(x_pad) .* fft(h_pad));
+    y = y_full(1:N_lin);
+    if isreal(x) & isreal(h) then y = real(y); end
+endfunction
+\end{lstlisting}
+
+\begin{table}[H]
+\centering
+\caption{Kiểm chứng \texttt{lconv\_fft(x, h)} đối chiếu với lệnh \texttt{conv(x, h)} trong Scilab}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Bộ thử nghiệm & $(L, M) \to N_{\mathrm{lin}}$ & $N_{\mathrm{FFT}}$ & $\max |y_{\mathrm{FFT}} - y_{\mathrm{conv}}|$ \\
+\midrule
+Test 1 (Xác định) & $(5, 3) \to 7$ & $8$ & $2.220 \times 10^{-16}$ \\
+Test 2 (Ngẫu nhiên thực) & $(45, 28) \to 72$ & $128$ & $4.441 \times 10^{-16}$ \\
+Test 3 (Ngẫu nhiên phức) & $(7, 4) \to 10$ & $16$ & $5.722 \times 10^{-17}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{figures/ex7_linear_conv.png}
+    \caption{Bài 7: Đối chiếu kết quả tích chập tuyến tính giữa \texttt{lconv\_fft(x, h)} và lệnh \texttt{conv(x, h)} của Scilab cho cặp dãy không đều độ dài ($L=45, M=28$).}
+\end{figure}
+
+% -------------------------------------------------------------------------
+\subsection{Bài 8 (Scilab): Phân tích 4 phương pháp tính tích chập tuyến tính}
+Cho hai dãy ngẫu nhiên $x = \texttt{rand(1, 126)}$ và $g = \texttt{rand(1, 126)}$ ($L = M = 126$). Độ dài chính xác của tích chập tuyến tính là:
+\[
+    N_{\mathrm{lin}} = L + M - 1 = 126 + 126 - 1 = 251.
+\]
+
+\subsubsection*{(a) Phương pháp SAI: Phương pháp 2 (Method 2)}
+Method 2 đệm 120 số 0 vào mỗi dãy nên chiều dài FFT chỉ là $N_2 = 126 + 120 = 246 < 251$. Khi thực hiện tích chập vòng 246 điểm, 5 mẫu đuôi của tích chập tuyến tính ($y_{\mathrm{lin}}(246), \dots, y_{\mathrm{lin}}(250)$) bị cuộn vòng (wrap-around) và cộng đè vào 5 mẫu đầu tiên ($n = 0, 1, 2, 3, 4$), gây ra hiện tượng \textbf{chồng lấp trong miền thời gian (time-domain aliasing)}:
+\[
+    y_2(n) = y_{\mathrm{lin}}(n) + y_{\mathrm{lin}}(n + 246), \qquad n = 0, 1, 2, 3, 4,
+\]
+đồng thời đánh mất hoàn toàn 5 mẫu cuối. Kiểm chứng trên Scilab cho thấy sai số cực đại trên 5 mẫu đầu là $1.204599$, và kiểm tra đẳng thức $(y_2(n) - y_1(n)) - y_1(n+246)$ cho sai số $4.774 \times 10^{-15}$, khẳng định tuyệt đối cơ chế chồng lấp vòng.
+
+\subsubsection*{(b) So sánh hiệu năng giữa 3 phương pháp đúng (Methods 1, 3 và 4)}
+\begin{itemize}
+    \item \textbf{Method 1 (\texttt{y = conv(x, g)}):} \textbf{Đúng}, cho trực tiếp 251 mẫu chính xác. Tích chập trực tiếp hai dãy thực độ dài $126$ cần $L \cdot M = 126^2 = 15{,}876$ phép nhân thực và $(L-1)(M-1) = 125^2 = 15{,}625$ phép cộng thực (tổng $31{,}501$ phép toán thực).
+    \item \textbf{Method 3 ($N_3 = 126 + 125 = 251$):} \textbf{Đúng} (sai số so với \texttt{conv} là $1.776 \times 10^{-14}$), nhưng là \textbf{kém hiệu quả nhất (nhiều phép cộng và nhân nhất)}. Lý do cốt lõi là \textbf{$N = 251$ là một số nguyên tố!} Do không thể phân tích thành tích các thừa số nhỏ, thuật toán FFT chia để trị cơ số 2 hay hỗn hợp không áp dụng được; nếu tính trực tiếp DFT cần $N^2 = 63{,}001$ phép nhân phức và $N(N-1) = 62{,}750$ phép cộng phức mỗi biến đổi. Tổng cho 2 FFT thuận, 1 IFFT và 251 phép nhân điểm lên đến $189{,}254$ phép nhân phức và $188{,}250$ phép cộng phức ($\approx 1{,}512{,}024$ phép toán thực). Ngay cả trong thư viện hiện đại FFTW của Scilab, độ dài nguyên tố 251 buộc phải chuyển sang thuật toán Bluestein (đệm lên $512$) hoặc Rader ($250 = 2 \cdot 5^3$), làm tăng vọt chi phí tính toán.
+    \item \textbf{Method 4 ($N_4 = 126 + 130 = 256 = 2^8$):} \textbf{Đúng} (251 mẫu đầu khớp \texttt{conv} với sai số $1.421 \times 10^{-14}$, 5 mẫu cuối bằng 0 với sai số $\le 6.217 \times 10^{-15}$), và là \textbf{hiệu quả nhất (ít phép cộng và nhân nhất)}. Vì $256 = 2^8$ là lũy thừa đúng của 2, thuật toán FFT cơ số 2 chỉ cần $\frac{N}{2}\log_2 N = 1{,}024$ phép nhân phức và $N\log_2 N = 2{,}048$ phép cộng phức cho mỗi biến đổi. Tổng cho toàn quy trình là $3{,}328$ phép nhân phức và $6{,}144$ phép cộng phức (chỉ bằng $1.76\%$ số phép nhân phức của Method 3). Khi khai thác thêm tính chất đối xứng liên hợp của hai dãy đầu vào thực (gộp hai FFT thực vào một FFT phức 256 điểm và dùng IFFT thực), tổng số phép toán thực chỉ còn $\approx 16{,}128$ -- ít hơn gần 2 lần so với Method 1 và ít hơn hơn 90 lần so với Method 3.
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{Tổng hợp đánh giá tính đúng đắn, độ phức tạp lý thuyết và thời gian thực nghiệm trên Scilab (2000 lần chạy) cho Bài 8}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Phương pháp & Chiều dài $N$ & Kết quả & Số phép toán lý thuyết & Thời gian Scilab \\
+\midrule
+Method 1 (\texttt{conv}) & $251$ & Đúng & $15{,}876$ nhân thực, $15{,}625$ cộng thực & $0.0772$ ms/lần \\
+Method 2 (FFT 246) & $246 < 251$ & \textbf{SAI} (Aliasing) & Sai ở $n=0..4$ (err $=1.205$) & -- \\
+Method 3 (FFT 251) & $251$ (nguyên tố) & Đúng (\textbf{Kém nhất}) & $189{,}254$ cmul, $188{,}250$ cadd & $1.3431$ ms/lần \\
+Method 4 (FFT 256) & $256 = 2^8$ & Đúng (\textbf{Tối ưu nhất}) & $3{,}328$ cmul, $6{,}144$ cadd ($\sim 16.1\text{k}$ thực) & $0.4670$ ms/lần \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{figures/ex8_aliasing_compare.png}
+    \caption{Bài 8: Minh họa sai số chồng lấp thời gian của Method 2 ($N=246$) so với kết quả đúng (Methods 1, 3, 4) và kiểm chứng chính xác $y_2(n) - y_1(n) = y_1(n+246)$ tại $n = 0..4$.}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{figures/ex8_efficiency.png}
+    \caption{Bài 8: So sánh độ phức tạp lý thuyết ($\log_{10}$ tổng số phép toán thực) và thời gian chạy thực nghiệm trên Scilab 2026.1.0 giữa 3 phương pháp đúng (Method 4 nhanh hơn Method 3 tới $2.88\times$).}
+\end{figure}
+
+\section{Bàn Luận}
+Qua việc thực hiện đầy đủ 8 bài tập lý thuyết và lập trình Scilab của Lab 7, có thể rút ra những nhận xét kỹ thuật quan trọng sau:
+\begin{itemize}
+    \item \textbf{Ý nghĩa thực tiễn của các tính chất DFT:} Tính đối xứng liên hợp (Bài 1b, 2, 5) cho phép giảm một nửa dung lượng lưu trữ và chi phí tính phổ cho mọi tín hiệu thực. Tính chất dịch tần số vòng (Bài 3) giải thích bản chất điều chế tần số rời rạc, trong khi việc chọn số chu kỳ nguyên vẹn trên cửa sổ DFT (Bài 5) loại bỏ hoàn toàn hiện tượng rò rỉ phổ.
+    \item \textbf{Mối liên hệ giữa tích chập vòng và tích chập tuyến tính:} Bài 4, 6, 7 và 8 khẳng định điều kiện tiên quyết $N \ge L + M - 1$ khi dùng FFT tính tích chập tuyến tính. Chỉ cần thiếu 5 mẫu như Method 2 ($N=246 < 251$) là đủ gây chồng lấp nghiêm trọng ở đầu chuỗi kết quả.
+    \item \textbf{Tầm quan trọng của việc chọn chiều dài FFT ($N = 2^m$ vs số nguyên tố) và thực tế thực thi:} Kết quả Bài 8 là bài học điển hình trong tối ưu DSP: thêm 5 số 0 nữa từ $N=251$ (số nguyên tố) lên $N=256 = 2^8$ không những không tốn thêm chi phí mà còn giúp giảm độ phức tạp lý thuyết xuống hàng chục lần và tăng tốc thực tế $2.88\times$ ngay trên Scilab. Đồng thời, phép đo thực nghiệm cũng chỉ ra một khía cạnh thực tiễn thú vị: với chuỗi ngắn $L = 126$, hàm biên dịch C \texttt{conv(x, g)} vẫn có thời gian gọi hàm nhỏ ($0.0772$ ms) do không tốn chi phí thông dịch 6 lệnh cấp phát mảng của Scilab như \texttt{zeros}/\texttt{fft}/\texttt{ifft}; nhưng khi chiều dài $L, M$ tăng lên hàng nghìn mẫu trở lên, độ phức tạp $\mathcal{O}(N\log N)$ của Method 4 sẽ vượt xa tích chập trực tiếp $\mathcal{O}(LM)$.
+\end{itemize}
+
+\section{Tài Liệu Tham Khảo}
+\begin{enumerate}
+    \item John G. Proakis \& Dimitris G. Manolakis, \textit{Digital Signal Processing: Principles, Algorithms, and Applications}, 4th Edition, Pearson Prentice Hall (Chapter 7: The Discrete Fourier Transform; Chapter 8: Efficient Computation of the DFT -- Fast Fourier Transform Algorithms).
+    \item Tài liệu hướng dẫn bài thực hành môn Xử lý tín hiệu số (CO2036), Trường Đại học Bách Khoa -- ĐHQG TP.HCM (\texttt{DSP2627 - Lab 7.docx}).
+    \item Scilab 2026.1.0 Official Documentation: \url{https://help.scilab.org/}.
+    \item Mã nguồn Scilab cho toàn bộ các bài thực hành Lab 7 (tệp \texttt{scilab/*.sce}): \url{https://github.com/Duongquocanh10a10/DSP-Lab7-Scilab}.
+\end{enumerate}
+
+\end{document}
